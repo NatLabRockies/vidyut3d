@@ -270,28 +270,42 @@ void init_level_with_eb(
     // their degenerate data. The mask below is set from the volume fraction,
     // consistent with this.
     FabArray<EBCellFlagFab> flags(ba, dm, 1, nghost);
+    // Runs on the device: on GPU builds the EB flags and volume fractions are
+    // in device memory, so a host loop over them segfaults.
     int n_refl_reg = 0, n_refl_cov = 0;
-    for (MFIter mfi(flags); mfi.isValid(); ++mfi)
     {
-        const Box& gbx = mfi.growntilebox();
-        flags[mfi].template copy<RunOn::Host>(ebflags[mfi], gbx);
-        flags[mfi].setType(ebflags[mfi].getType());
-        auto fl = flags[mfi].array();
-        auto vf = vfrac_mf[mfi].const_array();
-        amrex::LoopOnCpu(gbx, [&](int i, int j, int k) {
-            if (fl(i, j, k).isSingleValued())
-            {
-                if (vf(i, j, k) >= 1.0 - 1.0e-12)
-                {
-                    fl(i, j, k).setRegular();
-                    ++n_refl_reg;
-                } else if (vf(i, j, k) <= 1.0e-12)
-                {
-                    fl(i, j, k).setCovered();
-                    ++n_refl_cov;
-                }
-            }
-        });
+        ReduceOps<ReduceOpSum, ReduceOpSum> reduce_op;
+        ReduceData<int, int> reduce_data(reduce_op);
+        using ReduceTuple = typename decltype(reduce_data)::Type;
+        for (MFIter mfi(flags); mfi.isValid(); ++mfi)
+        {
+            const Box& gbx = mfi.growntilebox();
+            flags[mfi].template copy<RunOn::Device>(ebflags[mfi], gbx);
+            flags[mfi].setType(ebflags[mfi].getType());
+            auto fl = flags[mfi].array();
+            auto vf = vfrac_mf[mfi].const_array();
+            reduce_op.eval(
+                gbx, reduce_data,
+                [=] AMREX_GPU_DEVICE(int i, int j, int k) noexcept -> ReduceTuple {
+                    int nreg = 0, ncov = 0;
+                    if (fl(i, j, k).isSingleValued())
+                    {
+                        if (vf(i, j, k) >= 1.0 - 1.0e-12)
+                        {
+                            fl(i, j, k).setRegular();
+                            nreg = 1;
+                        } else if (vf(i, j, k) <= 1.0e-12)
+                        {
+                            fl(i, j, k).setCovered();
+                            ncov = 1;
+                        }
+                    }
+                    return {nreg, ncov};
+                });
+        }
+        auto hv = reduce_data.value(reduce_op);
+        n_refl_reg = amrex::get<0>(hv);
+        n_refl_cov = amrex::get<1>(hv);
     }
     ParallelDescriptor::ReduceIntSum(n_refl_reg);
     ParallelDescriptor::ReduceIntSum(n_refl_cov);
