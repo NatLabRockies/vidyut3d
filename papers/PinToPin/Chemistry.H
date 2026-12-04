@@ -38,7 +38,7 @@ void CKINU(const int i, int& nspec, int* ki, int* nu);
 
 //work on gpu
 #ifdef AMREX_USE_GPU
-AMREX_GPU_CONSTANT const amrex::Real redef_ee_array_pureAr[LFA_NDATA,2]={
+AMREX_GPU_CONSTANT const amrex::Real redef_ee_array_pureAr[LFA_NDATA][2]={
     { 1.0, 2.407 },
     { 1.089, 2.514 },
     { 1.186, 2.627 },
@@ -685,7 +685,12 @@ etempLFApure(const amrex::Real Tg, amrex::Real C[], const amrex::Real EN_in, con
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real
 etempLFA(const amrex::Real Tg, amrex::Real C[], const amrex::Real EN_in)
 {
+#if AMREX_DEVICE_COMPILE
+    // device code reads the __constant__ copy; the host table is not visible on the GPU
+    amrex::Real Te_pureAr=etempLFApure(Tg,C,EN_in,redef_ee_array_pureAr);
+#else
     amrex::Real Te_pureAr=etempLFApure(Tg,C,EN_in,h_redef_ee_array_pureAr);
+#endif
     return(Te_pureAr);
     //return(Te_pureAr);
 }
