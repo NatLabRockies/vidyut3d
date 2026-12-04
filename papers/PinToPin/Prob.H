@@ -319,8 +319,10 @@ void init_level_with_eb(
     cp_mf.setVal(0.0);
     nrm_mf.setVal(0.0);
 
-    const Real* plo = gm.ProbLo();
-    const Real* dx = gm.CellSize();
+    // By value: the kernels below run on the device, where the host
+    // pointers returned by ProbLo() and CellSize() cannot be read.
+    const auto plo = gm.ProbLoArray();
+    const auto dx = gm.CellSizeArray();
 
     // PASS 1: cut cells get their EB centroid (absolute coordinates) and normal
     for (MFIter mfi(cp_mf); mfi.isValid(); ++mfi)
