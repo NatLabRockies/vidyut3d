@@ -28,7 +28,12 @@ Vidyut::Vidyut()
 {
     ReadParameters();
     h_prob_parm = new ProbParm{};
-    d_prob_parm = (ProbParm*)The_Arena()->alloc(sizeof(ProbParm));
+    // Managed memory: the device kernels read d_prob_parm, and the host reads
+    // it too (e.g. init_level_with_eb() in the EB cases dereferences it to
+    // build the geometry). With The_Arena() it is device-only memory on GPU
+    // builds and the host read segfaults. On CPU builds both arenas are the
+    // same.
+    d_prob_parm = (ProbParm*)The_Managed_Arena()->alloc(sizeof(ProbParm));
     amrex_probinit(*h_prob_parm, *d_prob_parm);
 
     plasma_param_names.resize(NUM_PLASMAVARS);
@@ -220,7 +225,7 @@ Vidyut::Vidyut()
 Vidyut::~Vidyut()
 {
     delete h_prob_parm;
-    The_Arena()->free(d_prob_parm);
+    The_Managed_Arena()->free(d_prob_parm);
 }
 // initializes multilevel data
 void Vidyut::InitData()
