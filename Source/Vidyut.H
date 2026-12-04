@@ -453,6 +453,12 @@ private:
     // read in some parameters from inputs file
     void ReadParameters();
 
+public:
+    // Public, not private: rebuild_level_geometry() launches GPU kernels
+    // (extended __device__ lambdas), which nvcc does not allow inside a
+    // private or protected member function, and those kernels capture
+    // CompRange, which therefore cannot be a private type either.
+
     // A contiguous run of state components that are all of the same kind.
     // Geometry components (the IB cell mask, and with EB the boundary
     // centroids and normals) describe where the boundary is, not what the
@@ -478,6 +484,7 @@ private:
         const amrex::DistributionMapping& dm,
         bool preserve_solution = false);
 
+private:
     // set covered coarse cells to be the average of overlying fine cells
     void AverageDown();
 
